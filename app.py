@@ -2,8 +2,18 @@ import os, hmac, requests
 from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
-PASSWORD = os.environ.get("APP_PASSWORD", "")
-KEY = os.environ.get("OPENROUTER_API_KEY", "")
+def _norm(n):
+    return n.strip().upper().replace(" ", "_").replace("-", "_")
+
+def _find(*names):
+    want = {_norm(n) for n in names}
+    for k, v in os.environ.items():
+        if _norm(k) in want and v.strip():
+            return v.strip()
+    return ""
+
+PASSWORD = _find("APP_PASSWORD", "PASSWORD")
+KEY = _find("OPENROUTER_API_KEY", "OPENROUTER_KEY", "OPEN_ROUTER_API_KEY", "OPENAI_API_KEY")
 MODEL = os.environ.get("DEFAULT_MODEL", "openrouter/free")
 
 def authed():
@@ -29,7 +39,8 @@ def chat():
     if not authed():
         return jsonify(error="unauthorized"), 401
     if not KEY:
-        return jsonify(error="OPENROUTER_API_KEY is not set in Render Environment"), 500
+        names = sorted(k for k in os.environ if any(t in k.upper() for t in ("OPEN", "ROUTER", "KEY", "PASS")))
+        return jsonify(error="OPENROUTER_API_KEY is not set in Render Environment. Similar variable names found: " + (", ".join(repr(n) for n in names) or "none")), 500
     data = request.get_json(force=True)
     model = data.get("model") or MODEL
     msgs = [{"role": "system", "content": "You are a helpful, concise voice-friendly assistant."}] + data.get("messages", [])[-30:]
