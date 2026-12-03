@@ -11,6 +11,7 @@ body{margin:0;font:16px -apple-system,sans-serif;background:#111;color:#eee;disp
 input,button{font-size:16px;border-radius:12px;border:0;padding:12px}
 #t{flex:1;background:#2a2a2a;color:#eee}button{background:#333;color:#eee}
 #login{padding:24px}#login input{width:100%;box-sizing:border-box;background:#2a2a2a;color:#eee;margin-bottom:8px}
+.tools{font-size:12px;opacity:.65;margin-top:6px}
 </style></head><body>
 <div id="login" style="display:none"><h2>Assistant</h2><input id="pw" type="password" placeholder="Password"><button onclick="login()">Enter</button><div id="le"></div></div>
 <div id="app" style="display:none;flex-direction:column;height:100%">
@@ -27,7 +28,7 @@ function add(c,t){const d=document.createElement('div');d.className='m '+c;d.tex
 async function send(){const t=$('t').value.trim();if(!t)return;$('t').value='';add('u',t);hist.push({role:'user',content:t});
  const w=add('a','…');
  const r=await fetch('/api/chat',{method:'POST',headers:{'X-App-Password':pw,'Content-Type':'application/json'},body:JSON.stringify({messages:hist})});
- const j=await r.json();if(j.reply){w.textContent=j.reply;hist.push({role:'assistant',content:j.reply});speak(j.reply)}else w.textContent='Error: '+j.error}
+ const j=await r.json();if(j.reply||(j.tools_used&&j.tools_used.length)){w.textContent=j.reply||'';if(j.tools_used&&j.tools_used.length){const n=document.createElement('div');n.className='tools';n.textContent='Used: '+j.tools_used.join(', ');w.appendChild(n)}hist.push({role:'assistant',content:j.reply||''});speak(j.reply||'')}else w.textContent='Error: '+(j.error||'unknown')}
 function speak(t){if(!$('spk').checked||!window.speechSynthesis)return;speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}
 function dictate(){const S=window.SpeechRecognition||window.webkitSpeechRecognition;if(!S){alert('Dictation not supported here. Use the keyboard mic key instead.');return}
  const r=new S();r.lang='en-US';r.onresult=e=>{$('t').value=e.results[0][0].transcript;send()};r.onerror=e=>alert('Mic: '+e.error);r.start()}

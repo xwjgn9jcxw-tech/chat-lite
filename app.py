@@ -1,6 +1,8 @@
 import os, hmac, requests
 from flask import Flask, request, jsonify, Response
 
+from tools import chat_with_tools
+
 app = Flask(__name__)
 def _norm(n):
     return n.strip().upper().replace(" ", "_").replace("-", "_")
@@ -45,12 +47,10 @@ def chat():
     model = data.get("model") or MODEL
     msgs = [{"role": "system", "content": "You are a helpful, concise voice-friendly assistant."}] + data.get("messages", [])[-30:]
     try:
-        r = requests.post("https://openrouter.ai/api/v1/chat/completions",
-            headers={"Authorization": "Bearer " + KEY}, json={"model": model, "messages": msgs}, timeout=90)
-        j = r.json()
-        if r.status_code != 200:
-            return jsonify(error=(j.get("error", {}) or {}).get("message", "model error")), 502
-        app.logger.info("completion ok model=%s", j.get("model"))
-        return jsonify(reply=j["choices"][0]["message"]["content"], model=j.get("model"))
+        result = chat_with_tools(KEY, model, msgs)
+        if result.get("error"):
+            return jsonify(error=result["error"]), 502
+        app.logger.info("completion ok model=%s", result.get("model"))
+        return jsonify(reply=result.get("reply") or "", model=result.get("model"), tools_used=result.get("tools_used") or [])
     except Exception as e:
         return jsonify(error=str(e)[:200]), 502
