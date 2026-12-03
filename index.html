@@ -1,0 +1,36 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Assistant">
+<title>Assistant</title>
+<style>
+body{margin:0;font:16px -apple-system,sans-serif;background:#111;color:#eee;display:flex;flex-direction:column;height:100dvh}
+#log{flex:1;overflow:auto;padding:12px}
+.m{margin:8px 0;padding:10px 12px;border-radius:14px;max-width:85%;white-space:pre-wrap}
+.u{background:#2b6cff;margin-left:auto}.a{background:#2a2a2a}
+#bar{display:flex;gap:6px;padding:8px;padding-bottom:max(8px,env(safe-area-inset-bottom));background:#1b1b1b}
+input,button{font-size:16px;border-radius:12px;border:0;padding:12px}
+#t{flex:1;background:#2a2a2a;color:#eee}button{background:#333;color:#eee}
+#login{padding:24px}#login input{width:100%;box-sizing:border-box;background:#2a2a2a;color:#eee;margin-bottom:8px}
+</style></head><body>
+<div id="login" style="display:none"><h2>Assistant</h2><input id="pw" type="password" placeholder="Password"><button onclick="login()">Enter</button><div id="le"></div></div>
+<div id="app" style="display:none;flex-direction:column;height:100%">
+<div style="padding:6px 10px;display:flex;gap:8px;align-items:center"><span style="flex:1">Assistant</span>
+<label><input type="checkbox" id="spk" checked> Speak</label></div>
+<div id="log"></div>
+<div id="bar"><button id="mic" onclick="dictate()">🎤</button><input id="t" placeholder="Message" enterkeyhint="send"><button onclick="send()">Send</button></div></div>
+<script>
+let pw=localStorage.getItem('pw')||'',hist=[];
+const $=i=>document.getElementById(i);
+async function login(){pw=$('pw').value||pw;const r=await fetch('/api/login',{method:'POST',headers:{'X-App-Password':pw}});
+ if(r.ok){localStorage.setItem('pw',pw);$('login').style.display='none';$('app').style.display='flex'}else{$('login').style.display='block';$('le').textContent=(await r.json()).error}}
+function add(c,t){const d=document.createElement('div');d.className='m '+c;d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9;return d}
+async function send(){const t=$('t').value.trim();if(!t)return;$('t').value='';add('u',t);hist.push({role:'user',content:t});
+ const w=add('a','…');
+ const r=await fetch('/api/chat',{method:'POST',headers:{'X-App-Password':pw,'Content-Type':'application/json'},body:JSON.stringify({messages:hist})});
+ const j=await r.json();if(j.reply){w.textContent=j.reply;hist.push({role:'assistant',content:j.reply});speak(j.reply)}else w.textContent='Error: '+j.error}
+function speak(t){if(!$('spk').checked||!window.speechSynthesis)return;speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}
+function dictate(){const S=window.SpeechRecognition||window.webkitSpeechRecognition;if(!S){alert('Dictation not supported here. Use the keyboard mic key instead.');return}
+ const r=new S();r.lang='en-US';r.onresult=e=>{$('t').value=e.results[0][0].transcript;send()};r.onerror=e=>alert('Mic: '+e.error);r.start()}
+$('t').addEventListener('keydown',e=>{if(e.key==='Enter')send()});
+if(pw){$('pw').value=pw;login()}else $('login').style.display='block';
+</script></body></html>
