@@ -30,7 +30,12 @@ def _should_fallback(result):
     # status None = network error/timeout; retry on 404, 408, 429 and 5xx
     return status is None or status in (404, 408, 429) or status >= 500
 
+HARDCODED_PROMPT = "You are a helpful, concise voice-friendly assistant."
+_custom_prompt = _find("SYSTEM_PROMPT")
+SYSTEM_PROMPT = _custom_prompt or HARDCODED_PROMPT
+
 app.logger.warning("chat model=%s fallback=%s", MODEL, FALLBACK_MODEL)
+app.logger.warning("custom system prompt=%s length=%d", "yes" if _custom_prompt else "no", len(SYSTEM_PROMPT))
 
 def authed():
     pw = request.headers.get("X-App-Password", "")
@@ -59,7 +64,7 @@ def chat():
         return jsonify(error="OPENROUTER_API_KEY is not set in Render Environment. Similar variable names found: " + (", ".join(repr(n) for n in names) or "none")), 500
     data = request.get_json(force=True)
     model = data.get("model") or MODEL
-    msgs = [{"role": "system", "content": "You are a helpful, concise voice-friendly assistant."}] + data.get("messages", [])[-30:]
+    msgs = [{"role": "system", "content": SYSTEM_PROMPT}] + data.get("messages", [])[-30:]
     try:
         result = chat_with_tools(KEY, model, msgs)
         if _should_fallback(result) and model != FALLBACK_MODEL and not data.get("model"):
