@@ -49,7 +49,7 @@ def _search_ddg(topic: str, max_results: int) -> list[dict]:
     from ddgs import DDGS
 
     with DDGS() as ddgs:
-        results = ddgs.text(topic, max_results=max_results) or []
+        results = ddgs.text(topic, max_results=max_results, safesearch="off") or []
     return [{"title": r.get("title", ""), "url": r.get("href", "")} for r in results if r.get("href")]
 
 

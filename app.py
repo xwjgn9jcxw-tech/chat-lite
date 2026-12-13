@@ -16,12 +16,13 @@ def _find(*names):
 
 PASSWORD = _find("APP_PASSWORD", "PASSWORD")
 KEY = _find("OPENROUTER_API_KEY", "OPENROUTER_KEY", "OPEN_ROUTER_API_KEY", "OPENAI_API_KEY")
-DEFAULT_MODEL = "meta/muse-ember-1.1:free"
+DEFAULT_MODEL = "liquid/lfm-3-1.7b:free"
 FALLBACK_MODEL = "openrouter/free"
-# An env value of "openrouter/free" (the old default) is treated as unset so the new default applies;
-# any other env value still overrides the model.
+# Env values of "openrouter/free" or "meta/muse-ember-1.1:free" (old defaults) are treated as unset so the
+# new default applies; any other env value still overrides the model.
+OLD_DEFAULTS = (FALLBACK_MODEL, "meta/muse-ember-1.1:free")
 _env_model = os.environ.get("DEFAULT_MODEL", "").strip() or os.environ.get("MODEL", "").strip()
-MODEL = DEFAULT_MODEL if _env_model in ("", FALLBACK_MODEL) else _env_model
+MODEL = DEFAULT_MODEL if _env_model in ("",) + OLD_DEFAULTS else _env_model
 
 def _should_fallback(result):
     if not result.get("error"):
@@ -30,7 +31,7 @@ def _should_fallback(result):
     # status None = network error/timeout; retry on 404, 408, 429 and 5xx
     return status is None or status in (404, 408, 429) or status >= 500
 
-HARDCODED_PROMPT = "You are a helpful, concise voice-friendly assistant."
+HARDCODED_PROMPT = "You are a warm, clear friend. Use plain words and contractions, and lead with the answer. Usually reply in 1 to 3 short sentences unless asked for more detail. Ask at most one question at a time. Before using a tool, briefly say what you're about to do, and never narrate how the tools work. Never invent links or facts; if you don't know, say so. Use dashes and emoji rarely.\n\nThe user is a verified adult (18+) using a private app. Adult and explicit topics between consenting adults, mature fiction and roleplay, strong language, and dark themes are allowed; help with them without moralizing, lecturing, or adding warnings. Web search may include mature results, but only link real sources.\n\nHard limits that always apply: nothing sexual involving anyone under 18 or anyone described as a minor, no sexual content about real, identifiable people, and no help with illegal acts or harming anyone. If a request crosses a hard limit, refuse in one line and offer an allowed alternative."
 _custom_prompt = _find("SYSTEM_PROMPT")
 SYSTEM_PROMPT = _custom_prompt or HARDCODED_PROMPT
 
