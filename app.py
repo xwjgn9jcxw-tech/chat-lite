@@ -16,7 +16,16 @@ def _find(*names):
 
 PASSWORD = _find("APP_PASSWORD", "PASSWORD")
 KEY = _find("OPENROUTER_API_KEY", "OPENROUTER_KEY", "OPEN_ROUTER_API_KEY", "OPENAI_API_KEY")
-MODEL = os.environ.get("DEFAULT_MODEL", "openrouter/free")
+DEFAULT_MODEL = "meta/muse-ember-1.1:free"
+FALLBACK_MODEL = "openrouter/free"
+MODEL = os.environ.get("DEFAULT_MODEL", "").strip() or os.environ.get("MODEL", "").strip() or DEFAULT_MODEL
+
+def _should_fallback(result):
+    if not result.get("error"):
+        return False
+    status = result.get("status")
+    # status None = network error/timeout; retry on 404, 408, 429 and 5xx
+    return status is None or status in (404, 408, 429) or status >= 500
 
 def authed():
     pw = request.headers.get("X-App-Password", "")
@@ -48,6 +57,9 @@ def chat():
     msgs = [{"role": "system", "content": "You are a helpful, concise voice-friendly assistant."}] + data.get("messages", [])[-30:]
     try:
         result = chat_with_tools(KEY, model, msgs)
+        if _should_fallback(result) and model != FALLBACK_MODEL and not data.get("model"):
+            app.logger.warning("model %s failed (status=%s); retrying with %s", model, result.get("status"), FALLBACK_MODEL)
+            result = chat_with_tools(KEY, FALLBACK_MODEL, msgs)
         if result.get("error"):
             return jsonify(error=result["error"]), 502
         app.logger.info("completion ok model=%s", result.get("model"))

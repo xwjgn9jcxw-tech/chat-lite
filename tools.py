@@ -395,7 +395,7 @@ def chat_with_tools(key: str, model: str, messages: list) -> dict:
                 use_tools = False
                 override = ""
                 continue
-            return {"error": str(exc)[:200]}
+            return {"error": str(exc)[:200], "status": None}
 
         if resp.status_code != 200:
             msg = _error_message(data)
@@ -407,11 +407,17 @@ def chat_with_tools(key: str, model: str, messages: list) -> dict:
                 use_tools = False
                 override = ""
                 continue
-            return {"error": msg}
+            return {"error": msg, "status": resp.status_code}
 
         choices = data.get("choices") or []
         if not choices:
-            return {"error": "model error"}
+            # OpenRouter can return HTTP 200 with an error body (e.g. upstream 429/5xx)
+            code = (data.get("error") or {}).get("code") if isinstance(data.get("error"), dict) else None
+            try:
+                code = int(code)
+            except (TypeError, ValueError):
+                code = 502
+            return {"error": _error_message(data), "status": code}
         message = choices[0].get("message") or {}
         tool_calls = message.get("tool_calls") or []
         if not tool_calls or not use_tools or rounds >= MAX_TOOL_ROUNDS:
