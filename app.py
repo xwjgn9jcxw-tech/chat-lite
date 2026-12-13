@@ -27,6 +27,8 @@ def _should_fallback(result):
     # status None = network error/timeout; retry on 404, 408, 429 and 5xx
     return status is None or status in (404, 408, 429) or status >= 500
 
+app.logger.info("chat model=%s fallback=%s", MODEL, FALLBACK_MODEL)
+
 def authed():
     pw = request.headers.get("X-App-Password", "")
     return bool(PASSWORD) and hmac.compare_digest(pw, PASSWORD)
