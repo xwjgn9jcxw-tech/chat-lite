@@ -18,7 +18,10 @@ PASSWORD = _find("APP_PASSWORD", "PASSWORD")
 KEY = _find("OPENROUTER_API_KEY", "OPENROUTER_KEY", "OPEN_ROUTER_API_KEY", "OPENAI_API_KEY")
 DEFAULT_MODEL = "meta/muse-ember-1.1:free"
 FALLBACK_MODEL = "openrouter/free"
-MODEL = os.environ.get("DEFAULT_MODEL", "").strip() or os.environ.get("MODEL", "").strip() or DEFAULT_MODEL
+# An env value of "openrouter/free" (the old default) is treated as unset so the new default applies;
+# any other env value still overrides the model.
+_env_model = os.environ.get("DEFAULT_MODEL", "").strip() or os.environ.get("MODEL", "").strip()
+MODEL = DEFAULT_MODEL if _env_model in ("", FALLBACK_MODEL) else _env_model
 
 def _should_fallback(result):
     if not result.get("error"):
