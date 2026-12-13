@@ -16,11 +16,13 @@ def _find(*names):
 
 PASSWORD = _find("APP_PASSWORD", "PASSWORD")
 KEY = _find("OPENROUTER_API_KEY", "OPENROUTER_KEY", "OPEN_ROUTER_API_KEY", "OPENAI_API_KEY")
-DEFAULT_MODEL = "liquid/lfm-3-1.7b:free"
-FALLBACK_MODEL = "openrouter/free"
-# Env values of "openrouter/free" or "meta/muse-ember-1.1:free" (old defaults) are treated as unset so the
-# new default applies; any other env value still overrides the model.
-OLD_DEFAULTS = (FALLBACK_MODEL, "meta/muse-ember-1.1:free")
+DEFAULT_MODEL = "~recursive/flint-latest:free"
+# Fallback chain tried in order when a model fails with 404, 408, 429, 5xx, or a network error.
+FALLBACK_CHAIN = ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "liquid/lfm-3-1.7b:free", "openrouter/free"]
+FALLBACK_MODEL = FALLBACK_CHAIN[-1]
+# Env values that are old defaults are treated as unset so the new default applies;
+# any other env value still overrides the model.
+OLD_DEFAULTS = ("openrouter/free", "meta/muse-ember-1.1:free", "liquid/lfm-3-1.7b:free")
 _env_model = os.environ.get("DEFAULT_MODEL", "").strip() or os.environ.get("MODEL", "").strip()
 MODEL = DEFAULT_MODEL if _env_model in ("",) + OLD_DEFAULTS else _env_model
 
@@ -35,7 +37,7 @@ HARDCODED_PROMPT = "You are a warm, clear friend. Use plain words and contractio
 _custom_prompt = _find("SYSTEM_PROMPT")
 SYSTEM_PROMPT = _custom_prompt or HARDCODED_PROMPT
 
-app.logger.warning("chat model=%s fallback=%s", MODEL, FALLBACK_MODEL)
+app.logger.warning("chat model=%s fallbacks=%s", MODEL, ",".join(FALLBACK_CHAIN))
 app.logger.warning("custom system prompt=%s length=%d", "yes" if _custom_prompt else "no", len(SYSTEM_PROMPT))
 
 def authed():
@@ -68,9 +70,12 @@ def chat():
     msgs = [{"role": "system", "content": SYSTEM_PROMPT}] + data.get("messages", [])[-30:]
     try:
         result = chat_with_tools(KEY, model, msgs)
-        if _should_fallback(result) and model != FALLBACK_MODEL and not data.get("model"):
-            app.logger.warning("model %s failed (status=%s); retrying with %s", model, result.get("status"), FALLBACK_MODEL)
-            result = chat_with_tools(KEY, FALLBACK_MODEL, msgs)
+        if not data.get("model"):
+            for nxt in FALLBACK_CHAIN:
+                if not _should_fallback(result) or nxt == model:
+                    continue
+                app.logger.warning("model failed (status=%s); retrying with %s", result.get("status"), nxt)
+                result = chat_with_tools(KEY, nxt, msgs)
         if result.get("error"):
             return jsonify(error=result["error"]), 502
         app.logger.info("completion ok model=%s", result.get("model"))
