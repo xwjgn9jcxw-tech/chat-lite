@@ -227,5 +227,48 @@ class FlaskFallbackTests(unittest.TestCase):
         self.assertEqual(body["tools_used"], [])
 
 
+class NaiveTests(unittest.TestCase):
+    def setUp(self):
+        os.environ.pop("NAIVE_API_KEY", None)
+
+    def test_skill_loads(self):
+        out = tools.run_tool("naive_skill", {})
+        self.assertIn("name: naive", out)
+        self.assertIn("NOT configured", out)
+
+    def test_missing_key_reports_not_configured(self):
+        self.assertIn("not configured", tools.run_tool("naive_search_tools", {"query": "web search"}))
+        self.assertIn("not configured", tools.run_tool("naive_run_tool", {"tool": "web.read", "input": {"url": "https://example.com"}}))
+
+    def test_refuses_non_readonly_tools(self):
+        for bad in ("email.send", "email.reply", "video.generate", "workspaces.create", "../x", "web.read/../email"):
+            self.assertTrue(tools.run_tool("naive_run_tool", {"tool": bad}).startswith("refused:"), bad)
+
+    def test_search_and_run_with_fake_key(self):
+        calls = []
+
+        class Resp:
+            status_code = 200
+            text = ""
+
+            def json(self):
+                return {"data": [{"id": "web.read"}]}
+
+        def fake(method, url, **kw):
+            calls.append((method, url, kw.get("headers", {}).get("Authorization")))
+            return Resp()
+
+        os.environ["NAIVE_API_KEY"] = "sk_live_fake"
+        try:
+            with patch.object(tools.requests, "request", side_effect=fake):
+                self.assertIn("web.read", tools.run_tool("naive_search_tools", {"query": "read page"}))
+                self.assertIn("web.read", tools.run_tool("naive_run_tool", {"tool": "web.read", "input": {"url": "https://example.com"}}))
+        finally:
+            os.environ.pop("NAIVE_API_KEY", None)
+        self.assertEqual([c[0] for c in calls], ["GET", "POST"])
+        self.assertTrue(calls[0][1].endswith("/v1/tools"))
+        self.assertTrue(calls[1][1].endswith("/v1/tools/runs"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

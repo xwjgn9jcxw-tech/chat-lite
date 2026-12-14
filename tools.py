@@ -1,4 +1,4 @@
-"""Tools chat-lite can call: web search, page fetch, sandboxed files, and capped shell.
+"""Tools chat-lite can call: web search, page fetch, sandboxed files, capped shell, and naïve tools.
 
 Web search and page fetch reuse the research-agent helpers in agent_tools.py
 (DuckDuckGo with a Wikipedia backup, then readable page text).
@@ -233,6 +233,111 @@ def run_shell(command: str) -> str:
     return body or "(no output)"
 
 
+# ---- naïve (usenaive.ai) tools -------------------------------------------------
+# Docs: skills/naive.md (copy of https://usenaive.ai/skill.md).
+# The tool gateway API lives at https://api.vetta.sh and needs NAIVE_API_KEY.
+NAIVE_API_BASE = "https://api.vetta.sh"
+NAIVE_SKILL_PATH = os.path.join(os.path.dirname(__file__), "skills", "naive.md")
+NAIVE_MAX_RESULT_CHARS = 12000
+NAIVE_NOT_CONFIGURED = (
+    "not configured: NAIVE_API_KEY is not set. Get a key at "
+    "https://developers.usenaive.ai/connect (Connect -> API keys) and add it as NAIVE_API_KEY."
+)
+# Only read-only data/web tools may be run from chat. Anything that sends, posts,
+# buys, moves money, or provisions resources is refused.
+NAIVE_BLOCKED_WORDS = (
+    "email", "sms", "send", "reply", "forward", "post", "publish", "buy", "purchase",
+    "domain", "card", "wallet", "trade", "order", "pay", "transfer", "phone", "number",
+    "company", "identity", "identities", "workspace", "agent", "session", "browser",
+    "computer", "sandbox", "deploy", "vault", "connection", "connect", "delete", "create",
+)
+NAIVE_ALLOWED_PREFIXES = ("web.", "search.", "data.", "social_data.")
+
+
+def _naive_key() -> str:
+    for k, v in os.environ.items():
+        if k.strip().upper() == "NAIVE_API_KEY" and v.strip():
+            return v.strip()
+    return ""
+
+
+def naive_skill() -> str:
+    """Return the bundled naïve skill guide."""
+    try:
+        text = Path(NAIVE_SKILL_PATH).read_text(encoding="utf-8")
+    except OSError:
+        return "error: naïve skill file is missing"
+    status = "configured" if _naive_key() else "NOT configured (NAIVE_API_KEY missing)"
+    return f"naïve API key: {status}\n\n" + _clip(text, 30000)
+
+
+def _naive_request(method: str, path: str, **kw):
+    key = _naive_key()
+    if not key:
+        return None, NAIVE_NOT_CONFIGURED
+    try:
+        resp = requests.request(
+            method,
+            NAIVE_API_BASE + path,
+            headers={"Authorization": "Bearer " + key, "Accept": "application/json"},
+            timeout=60,
+            **kw,
+        )
+    except Exception as exc:
+        return None, f"error: naïve request failed: {str(exc)[:200]}"
+    try:
+        data = resp.json()
+    except Exception:
+        data = {"raw": (resp.text or "")[:2000]}
+    if resp.status_code >= 400:
+        err = data.get("error") if isinstance(data, dict) else None
+        if isinstance(err, dict):
+            return None, f"error: naïve {resp.status_code} {err.get('code') or ''}: {err.get('message') or ''}".strip()
+        return None, f"error: naïve HTTP {resp.status_code}"
+    return data, None
+
+
+def naive_search_tools(query: str, limit: int = 8) -> str:
+    query = str(query or "").strip()[:200]
+    if not query:
+        raise ValueError("query required")
+    data, err = _naive_request("GET", "/v1/tools", params={"q": query, "limit": str(max(1, min(int(limit or 8), 20)))})
+    if err:
+        return err
+    return _clip(json.dumps(data, ensure_ascii=False), NAIVE_MAX_RESULT_CHARS)
+
+
+def _naive_tool_allowed(tool: str) -> bool:
+    low = tool.lower()
+    if not re.fullmatch(r"[a-z0-9_.:-]{1,450}", low):
+        return False
+    if any(w in low for w in NAIVE_BLOCKED_WORDS):
+        return False
+    return low.startswith(NAIVE_ALLOWED_PREFIXES)
+
+
+def naive_run_tool(tool: str, tool_input: dict | None = None) -> str:
+    tool = str(tool or "").strip()
+    if not tool:
+        raise ValueError("tool id required")
+    if not _naive_tool_allowed(tool):
+        return (f"refused: '{tool}' is not a read-only data/web tool. chat-lite only runs naïve tools "
+                "starting with web., search., data. or social_data., and never ones that send, post, buy or change things.")
+    if tool_input is None:
+        tool_input = {}
+    if isinstance(tool_input, str):
+        try:
+            tool_input = json.loads(tool_input) if tool_input.strip() else {}
+        except Exception:
+            raise ValueError("input must be a JSON object")
+    if not isinstance(tool_input, dict):
+        raise ValueError("input must be a JSON object")
+    data, err = _naive_request("POST", "/v1/tools/runs", json={"tool": tool, "input": tool_input})
+    if err:
+        return err
+    return _clip(json.dumps(data, ensure_ascii=False), NAIVE_MAX_RESULT_CHARS)
+
+
 TOOL_SCHEMAS = [
     {
         "type": "function",
@@ -315,6 +420,44 @@ TOOL_SCHEMAS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "naive_skill",
+            "description": "Read the bundled naïve (usenaive.ai) skill guide: what naïve is, its CLI, API and rules. Use when the user asks about naïve or usenaive.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "naive_search_tools",
+            "description": "Find naïve (usenaive.ai) tools by describing the job, e.g. 'x posts by keyword' or 'read a web page'. Returns tool ids and prices. Needs NAIVE_API_KEY.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "The job in words"},
+                    "limit": {"type": "integer", "description": "Max tools to return, default 8"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "naive_run_tool",
+            "description": "Run one read-only naïve data or web tool by id (from naive_search_tools), e.g. web.read. Costs prepaid naïve credit. Needs NAIVE_API_KEY.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "tool": {"type": "string", "description": "Tool id, e.g. web.read"},
+                    "input": {"type": "object", "description": "Input object for the tool, e.g. {\"url\": \"https://example.com\"}"},
+                },
+                "required": ["tool"],
+            },
+        },
+    },
 ]
 
 
@@ -335,6 +478,12 @@ def run_tool(name: str, args: dict) -> str:
             return list_files(str(args.get("path") or "."))
         if name == "run_shell":
             return run_shell(str(args.get("command") or ""))
+        if name == "naive_skill":
+            return naive_skill()
+        if name == "naive_search_tools":
+            return naive_search_tools(str(args.get("query") or ""), int(args.get("limit") or 8))
+        if name == "naive_run_tool":
+            return naive_run_tool(str(args.get("tool") or ""), args.get("input"))
         return f"unknown tool: {name}"
     except Exception as exc:
         return f"error: {exc}"
